@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SR800 Roast Caller</title>
+<meta name="claude:search" content="A roast timer for the Fresh Roast SR800 home coffee roaster. Pick a profile and tap Start, and it calls each fan and heat change by voice and chime, counts development time after first crack, times the cooling cycle, and logs weight loss per batch. Phone-sized single screen with large fan and heat tiles. Also known as a coffee roasting profile caller or roast log.">
+<style>
+:root{--bg:#14161a;--panel:#1f232a;--line:#333a45;--text:#eef1f5;--dim:#9aa4b2;--acc:#e0a04a;--bad:#e2604f}
+@media (prefers-color-scheme:light){:root{--bg:#f4f2ee;--panel:#fff;--line:#d5d0c6;--text:#1b1d21;--dim:#5d6470;--acc:#9a5d12;--bad:#b3261e}}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--panel);border-radius:10px;padding:10px 14px;cursor:pointer}
+input,select,textarea{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+.hide{display:none!important}.dim{color:var(--dim)}.num{font-variant-numeric:tabular-nums}
+h1{font-size:1.25rem;margin:0}h2{font-size:1rem;margin:18px 0 8px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#14161a">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+</head>
+<body>
+
+<style>
+#setup,#done{max-width:560px;margin:0 auto;padding:16px 14px 40px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;font-size:.8rem;color:var(--dim);margin-bottom:3px}
+#go{width:100%;margin-top:14px;padding:16px;font-size:1.2rem;font-weight:700;background:var(--acc);color:#14161a;border:0}
+#warn{margin-top:10px;padding:8px 10px;border:1px solid var(--bad);border-radius:8px;color:var(--bad);font-size:.9rem}
+table{border-collapse:collapse;width:100%;font-size:.85rem}th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--dim);font-weight:600}
+#stepsBox{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.85rem}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.row button{font-size:.85rem;padding:7px 10px}
+details{margin-top:14px}summary{cursor:pointer;color:var(--dim)}
+</style>
+<main id="setup">
+  <h1>SR800 Roast Caller</h1>
+  <p class="dim" style="margin:4px 0 14px">Tap Start at the same moment you press Run on the roaster.</p>
+  <div class="grid">
+    <div style="grid-column:1/3"><label for="prof">Profile</label><select id="prof"></select></div>
+    <div><label for="lot">Lot or bean</label><input id="lot" placeholder="Home natural"></div>
+    <div><label for="green">Green weight, g</label><input id="green" type="number" inputmode="decimal"></div>
+    <div><label for="dev">Development time, s</label><input id="dev" type="number" inputmode="numeric"></div>
+    <div><label for="cool">Cooling cycle, s</label><input id="cool" type="number" inputmode="numeric"></div>
+  </div>
+  <div id="warn" class="hide"></div>
+  <button id="go">Start roast</button>
+
+  <h2>Schedule</h2>
+  <p class="dim" style="font-size:.8rem;margin:0"><span style="color:#3d8fd9">Fan</span> and <span style="color:#d9722b">heat</span> settings, one tick per minute</p>
+  <svg id="pchart" viewBox="0 0 300 70" width="100%" role="img" aria-label="Fan and heat steps over time"></svg>
+  <table id="ptable"></table>
+  <p class="dim" id="pnote" style="font-size:.85rem"></p>
+  <details>
+    <summary>Edit steps for this profile</summary>
+    <p class="dim" style="font-size:.85rem">One line per change: time, fan, heat. Example: 3:50 7 5</p>
+    <textarea id="stepsBox" rows="8" spellcheck="false"></textarea>
+    <div class="row"><button id="saveSteps">Save steps</button><button id="resetSteps">Reset to default</button><span id="stepsMsg" class="dim"></span></div>
+  </details>
+
+  <h2>Roast log</h2>
+  <div id="logWrap"></div>
+  <div class="row"><button id="csv">Copy log as CSV</button><button id="delLast">Delete last entry</button></div>
+  <textarea id="csvOut" class="hide" rows="5" readonly></textarea>
+  <p class="dim" style="font-size:.8rem">The log is stored in this browser on this device only.</p>
+</main>
+
+<style>
+#roast{height:100dvh;display:flex;flex-direction:column;padding:10px 14px 12px;background:#2c4a36;color:#fff;transition:background .6s}
+#roast.flash{animation:fl .5s 6}@keyframes fl{50%{background:#fff;color:#000}}
+#top{display:flex;justify-content:space-between;align-items:baseline}
+#phase{font-size:1.25rem;font-weight:700}#elapsed{font-size:3.4rem;font-weight:800;line-height:1}
+#tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.tile{background:rgba(0,0,0,.28);border-radius:14px;padding:6px 10px;text-align:center}
+.tile b{display:block;font-size:min(30vw,17vh);line-height:1;font-weight:800}.tile span{font-size:.85rem;letter-spacing:.08em;opacity:.85}
+#next{background:rgba(0,0,0,.28);border-radius:14px;padding:10px 12px;font-size:1.15rem;display:flex;justify-content:space-between;gap:8px}
+#next b{font-size:1.5rem}
+#said{min-height:2.7em;margin:10px 2px;font-size:1.2rem}
+#rchart{flex:1;min-height:40px;max-height:30vh;width:100%;margin-bottom:auto}
+#mark{padding:22px 18px;font-size:1.35rem;font-weight:800;background:#fff;color:#14161a;border:0;margin-top:8px}
+#bar{display:flex;gap:8px;margin-top:8px;align-items:center}
+#bar button{background:rgba(0,0,0,.28);border-color:rgba(255,255,255,.3);color:#fff;font-size:.85rem;padding:8px 10px}
+#awake{margin-left:auto;font-size:.75rem;opacity:.75}
+@media (orientation:landscape) and (max-height:520px){#elapsed{font-size:2.2rem}.tile b{font-size:2.8rem}#said{display:none}#mark{padding:10px}}
+</style>
+<section id="roast" class="hide">
+  <div id="top"><div id="phase">Drying</div><div id="elapsed" class="num">0:00</div></div>
+  <div id="tiles">
+    <div class="tile"><span>FAN</span><b id="fan" class="num">9</b></div>
+    <div class="tile"><span>HEAT</span><b id="heat" class="num">3</b></div>
+  </div>
+  <div id="next"><span id="nextTxt"></span><b id="nextIn" class="num"></b></div>
+  <div id="said" aria-live="polite"></div>
+  <svg id="rchart" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true"></svg>
+  <button id="mark">First crack rolling</button>
+  <div id="bar">
+    <button id="undo" class="hide">Undo first crack</button>
+    <button id="voice">Voice on</button>
+    <button id="end">End</button>
+    <span id="awake"></span>
+  </div>
+</section>
+
+<main id="done" class="hide">
+  <h1>Roast finished</h1>
+  <table id="sum" style="margin-top:10px"></table>
+  <div class="grid" style="margin-top:14px">
+    <div><label for="roasted">Roasted weight, g</label><input id="roasted" type="number" inputmode="decimal"></div>
+    <div><label>Weight loss</label><div id="loss" style="padding:8px 0;font-weight:700">Enter weight</div></div>
+    <div style="grid-column:1/3"><label for="notes">Notes</label><input id="notes" placeholder="Tumbling, smell, colour, anything odd"></div>
+  </div>
+  <div class="row"><button id="save" style="background:var(--acc);color:#14161a;border:0;font-weight:700">Save to log</button><button id="discard">Discard</button></div>
+</main>
+
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+var BASE=[[0,9,3],[60,8,3],[120,7,3],[130,7,4],[230,7,5],[290,6,5],[360,6,6]];
+var PHASES=[[0,"Drying","#2c4a36"],[230,"Maillard","#7a5a14"],[360,"Toward first crack","#8a4a12"]];
+var PROFILES={
+  natural:{name:"Natural light, 226 g",green:226,dev:70,loss:[12,15],fc:[375,450],late:540,steps:BASE,
+    note:"YouTube natural template with development extended to 60 to 75 s for drip. Target 12 to 15% loss (City to light City+)."},
+  malabar:{name:"Monsooned Malabar, untested starting point",green:226,dev:100,loss:[15,17],fc:[375,450],late:540,steps:BASE,
+    note:"Same steps with longer development. Not yet roasted on this profile. Judge by weight loss, 15 to 17%, since colour is unreliable on monsooned beans."}
+};
+var store={get:function(k,d){try{var v=localStorage.getItem("sr800."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+           set:function(k,v){try{localStorage.setItem("sr800."+k,JSON.stringify(v))}catch(e){}}};
+function mmss(s){s=Math.max(0,Math.round(s));return Math.floor(s/60)+":"+("0"+s%60).slice(-2)}
+function parseT(x){var m=/^(\d+):(\d\d)$/.exec(x);return m?(+m[1])*60+(+m[2]):NaN}
+function stepsFor(id){var s=store.get("steps."+id,null);return (s&&s.length)?s:PROFILES[id].steps}
+function show(id){["setup","roast","done"].forEach(function(x){$(x).classList.toggle("hide",x!==id)});window.scrollTo(0,0)}
+
+/* ---------- sound ---------- */
+var ac=null,ctts=null,voiceOn=store.get("voice",true);
+if(window.claude&&window.claude.use){window.claude.use("tts").then(function(t){ctts=t}).catch(function(){})}
+function say(s){
+  $("said").textContent=s;if(!voiceOn)return;
+  if(ctts){ctts.speak(s,{rate:1.1}).catch(function(){});return}
+  try{speechSynthesis.cancel();var u=new SpeechSynthesisUtterance(s);u.rate=1.05;u.lang="en-US";speechSynthesis.speak(u)}catch(e){}
+}
+function beep(f,d,when,v){if(!ac)return;try{var o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+(when||0);
+  o.frequency.value=f;o.connect(g);g.connect(ac.destination);g.gain.setValueAtTime(v||.3,t);g.gain.exponentialRampToValueAtTime(.001,t+d);o.start(t);o.stop(t+d)}catch(e){}}
+function chime(k){if(k==="up"){beep(660,.18);beep(880,.3,.18)}else if(k==="down"){beep(880,.18);beep(660,.3,.18)}
+  else if(k==="alarm"){for(var i=0;i<6;i++)beep(1150,.16,i*.25,.5)}else{beep(780,.25)}}
+function flash(){var r=$("roast");r.classList.remove("flash");void r.offsetWidth;r.classList.add("flash")}
+
+/* ---------- wake lock ---------- */
+var lock=null;
+function wake(){if(!("wakeLock" in navigator)){$("awake").textContent="Screen lock: set phone to stay on";return}
+  navigator.wakeLock.request("screen").then(function(l){lock=l;$("awake").textContent="Screen stays on"}).catch(function(){$("awake").textContent="Screen may sleep"})}
+document.addEventListener("visibilitychange",function(){if(R&&document.visibilityState==="visible")wake()});
+
+/* ---------- chart ---------- */
+function chart(svg,steps,xmax,marks){
+  function X(t){return (t/xmax*300).toFixed(1)}function Y(v){return (64-v/9*56).toFixed(1)}
+  function path(col){var d="",i;for(i=0;i<steps.length;i++){var t=steps[i][0],v=steps[i][col];d+=(i?" H"+X(t)+" V"+Y(v):"M"+X(t)+" "+Y(v))}return d+" H300"}
+  var h='<path d="'+path(1)+'" fill="none" stroke="#6fb7ff" stroke-width="3" vector-effect="non-scaling-stroke"/><path d="'+path(2)+'" fill="none" stroke="#ff9b5c" stroke-width="3" vector-effect="non-scaling-stroke"/>';
+    for(var m=60;m<xmax;m+=60)h+='<line x1="'+X(m)+'" x2="'+X(m)+'" y1="66" y2="70" stroke="currentColor" opacity=".5" vector-effect="non-scaling-stroke"/>';
+  (marks||[]).forEach(function(k){h+='<line x1="'+X(k[0])+'" x2="'+X(k[0])+'" y1="4" y2="66" stroke="'+k[1]+'" stroke-width="2" vector-effect="non-scaling-stroke" stroke-dasharray="'+(k[2]||"")+'"/>'});
+  svg.innerHTML=h;
+}
+
+/* ---------- setup screen ---------- */
+var cur=store.get("profile","natural");if(!PROFILES[cur])cur="natural";
+Object.keys(PROFILES).forEach(function(id){var o=document.createElement("option");o.value=id;o.textContent=PROFILES[id].name;$("prof").appendChild(o)});
+function loadProfile(){
+  var p=PROFILES[cur],s=store.get("set."+cur,{});$("prof").value=cur;
+  $("green").value=s.green||p.green;$("dev").value=s.dev||p.dev;$("cool").value=s.cool||180;$("lot").value=s.lot||"";
+  var st=stepsFor(cur);chart($("pchart"),st,600);
+  var h="<tr><th>Time</th><th>Fan</th><th>Heat</th></tr>";st.forEach(function(x){h+="<tr><td>"+mmss(x[0])+"</td><td>"+x[1]+"</td><td>"+x[2]+"</td></tr>"});
+  h+="<tr><td>First crack</td><td colspan=2>expected "+mmss(p.fc[0])+" to "+mmss(p.fc[1])+", hold settings</td></tr>";$("ptable").innerHTML=h;
+  $("pnote").textContent=p.note+(store.get("steps."+cur,null)?" Steps edited.":"");
+  $("stepsBox").value=st.map(function(x){return mmss(x[0])+" "+x[1]+" "+x[2]}).join("\n");
+  var log=store.get("log",[]),last=log[log.length-1],w=$("warn");
+  if(last&&last.end&&Date.now()-last.end<15*60000){w.textContent="Last roast ended "+Math.round((Date.now()-last.end)/60000)+" min ago. Let the roaster cool fully, or expect a darker batch from heat soak.";w.classList.remove("hide")}else w.classList.add("hide");
+}
+$("prof").onchange=function(){cur=this.value;store.set("profile",cur);loadProfile()};
+$("saveSteps").onclick=function(){
+  var out=[],ok=true;$("stepsBox").value.split("\n").forEach(function(l){l=l.trim();if(!l)return;var a=l.split(/\s+/),t=parseT(a[0]),f=+a[1],h=+a[2];
+    if(isNaN(t)||!(f>=1&&f<=9)||!(h>=1&&h<=9))ok=false;else out.push([t,f,h])});
+  out.sort(function(a,b){return a[0]-b[0]});
+  if(!ok||!out.length||out[0][0]!==0){$("stepsMsg").textContent="Not saved. Use m:ss fan heat, values 1 to 9, first line at 0:00.";return}
+  store.set("steps."+cur,out);$("stepsMsg").textContent="Saved.";loadProfile()};
+$("resetSteps").onclick=function(){try{localStorage.removeItem("sr800.steps."+cur)}catch(e){}$("stepsMsg").textContent="Default restored.";loadProfile()};
+
+/* ---------- log ---------- */
+function band(l){return l<12?"very light, check for underdevelopment":l<=15?"City to light City+":l<=17?"Full City":"past Full City"}
+function renderLog(){
+  var log=store.get("log",[]),w=$("logWrap");w.textContent="";
+  if(!log.length){w.textContent="No roasts logged yet.";w.className="dim";return}
+  w.className="";var t=document.createElement("table"),hr=t.insertRow();
+  ["Date","Lot","FC","Drop","Dev","Loss"].forEach(function(x){var th=document.createElement("th");th.textContent=x;hr.appendChild(th)});
+  log.slice().reverse().forEach(function(e){var r=t.insertRow();
+    [new Date(e.ts).toLocaleDateString(undefined,{month:"short",day:"numeric"}),e.lot||"",e.fc!=null?mmss(e.fc):"",mmss(e.drop),e.dev!=null?e.dev+" s":"",e.loss!=null?e.loss.toFixed(1)+"%":""].forEach(function(x){r.insertCell().textContent=x})});
+  w.appendChild(t);
+}
+function q(x){x=String(x==null?"":x);return /[",\n]/.test(x)?'"'+x.replace(/"/g,'""')+'"':x}
+$("csv").onclick=function(){
+  var rows=[["date","profile","lot","green_g","fc_s","drop_s","dev_s","dev_pct","roasted_g","loss_pct","notes"]];
+  store.get("log",[]).forEach(function(e){rows.push([new Date(e.ts).toISOString(),e.profile,e.lot,e.green,e.fc,e.drop,e.dev,e.dtr,e.roasted,e.loss!=null?e.loss.toFixed(2):"",e.notes])});
+  var txt=rows.map(function(r){return r.map(q).join(",")}).join("\n"),b=this,o=$("csvOut");
+  function fb(){o.value=txt;o.classList.remove("hide");o.select();b.textContent="Select and copy below"}
+  try{navigator.clipboard.writeText(txt).then(function(){b.textContent="Copied"},fb)}catch(e){fb()}};
+var delArm=0;
+$("delLast").onclick=function(){if(Date.now()-delArm<4000){var l=store.get("log",[]);l.pop();store.set("log",l);renderLog();this.textContent="Delete last entry";delArm=0}else{delArm=Date.now();this.textContent="Tap again to delete"}};
+
+/* ---------- roast engine ---------- */
+var R=null,iv=null;
+function now(){return (Date.now()-R.t0)/1000}
+function once(k,due,el,fn){if(R.fired[k]||el<due)return;R.fired[k]=1;if(el-due<6)fn()}
+function delta(a,b){var p=[];if(b[1]!==a[1])p.push("fan "+(b[1]<a[1]?"down":"up")+" to "+b[1]);if(b[2]!==a[2])p.push("heat "+(b[2]>a[2]?"up":"down")+" to "+b[2]);return p.join(", ")||"hold"}
+function setBg(c){$("roast").style.background=c}
+$("go").onclick=function(){
+  var p=PROFILES[cur],s={green:+$("green").value||p.green,dev:Math.max(10,+$("dev").value||p.dev),cool:Math.max(30,+$("cool").value||180),lot:$("lot").value.trim()};
+  store.set("set."+cur,s);
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}
+  $("roast").classList.remove("flash");R={id:cur,p:p,steps:stepsFor(cur),s:s,t0:Date.now(),fired:{},fc:null,drop:null};
+  show("roast");wake();$("mark").textContent="First crack rolling";$("undo").classList.add("hide");$("voice").textContent=voiceOn?"Voice on":"Voice off";
+  chime();say("Roast started. Fan "+R.steps[0][1]+", heat "+R.steps[0][2]+".");
+  clearInterval(iv);iv=setInterval(tick,250);tick()};
+function idx(el){var i=0;R.steps.forEach(function(x,k){if(x[0]<=el)i=k});return i}
+function tick(){
+  if(!R)return;var el=now(),st=R.steps,i,p=R.p;
+  $("elapsed").textContent=mmss(Math.floor(el));
+  if(R.drop!=null){                                   /* cooling */
+    var cl=R.drop+R.s.cool-el;$("phase").textContent="Cooling";setBg("#1f4a6e");$("fan").textContent="up";$("heat").textContent="off";
+    $("nextTxt").textContent="Cooling cycle";$("nextIn").textContent=mmss(Math.ceil(cl));
+    once("c60",R.drop+R.s.cool/2,el,function(){say("Cooling halfway. Keep raising the fan.")});
+    once("chaff",R.drop+R.s.cool-30,el,function(){chime();say("Thirty seconds left. Halve the fan and lift the chaff collector with gloves.")});
+    if(cl<=0){finish();return}
+  }else if(R.fc!=null){                               /* development */
+    var due=R.fc+R.s.dev,left=due-el;i=R.hold;$("phase").textContent="Development";setBg("#8a2a22");$("fan").textContent=st[i][1];$("heat").textContent=st[i][2];
+    $("nextTxt").textContent=left>=0?"Hit COOL in":"COOL overdue by";$("nextIn").textContent=mmss(Math.abs(left>=0?Math.ceil(left):left));
+    if(R.s.dev>=45)once("d30",due-30,el,function(){say("Thirty seconds to drop.")});
+    once("d10",due-10,el,function(){beep(900,.1);say("Ten seconds. Get ready to hit cool.")});
+    once("d0",due,el,function(){chime("alarm");flash();say("Hit cool now.")});
+    once("d20",due+20,el,function(){chime("alarm");flash();say("Still roasting. Hit cool, then tap the button.")});
+  }else{                                              /* scheduled steps */
+    i=idx(el);var ph=PHASES[0];PHASES.forEach(function(x){if(x[0]<=el)ph=x});$("phase").textContent=ph[1];setBg(ph[2]);
+    $("fan").textContent=st[i][1];$("heat").textContent=st[i][2];
+    st.forEach(function(x,k){if(!k)return;
+      if(x[0]-st[k-1][0]>=20)once("p"+k,x[0]-10,el,function(){say("In ten seconds, "+delta(st[k-1],x)+".")});
+      once("s"+k,x[0],el,function(){chime(x[1]<st[k-1][1]?"down":"up");flash();say("Now fan "+x[1]+", heat "+x[2]+".")})});
+    if(i<st.length-1){$("nextTxt").textContent="Next: "+delta(st[i],st[i+1]);$("nextIn").textContent=mmss(Math.ceil(st[i+1][0]-el))}
+    else{$("nextTxt").textContent=el<p.fc[0]?"Hold. First crack expected "+mmss(p.fc[0])+" to "+mmss(p.fc[1]):"Hold. Tap when first crack is rolling";$("nextIn").textContent=""}
+    once("timer",300,el,function(){say("Check the roaster timer. Add time if it will run out before nine minutes.")});
+    once("listen",p.fc[0],el,function(){chime();say("Listen for first crack. Tap the button when it is rolling.")});
+    once("late",p.late,el,function(){chime();say("First crack is late. Raise heat one step and add time on the roaster.")});
+  }
+  var marks=[[Math.min(el,R.xmax||600),"#ffffff"]];if(R.fc!=null)marks.push([R.fc,"#ffd166","3 2"]);if(R.drop!=null)marks.push([R.drop,"#9ad1ff","3 2"]);
+  R.xmax=Math.max(600,Math.ceil((el+30)/60)*60);chart($("rchart"),st,R.xmax,marks);
+}
+$("mark").onclick=function(){
+  if(!R)return;var el=now();
+  if(R.drop!=null){finish();return}
+  if(R.fc==null){R.fc=el;R.hold=idx(el);this.textContent="COOL pressed";$("undo").classList.remove("hide");chime("up");
+    say("First crack at "+spoken(el)+". Drop in "+R.s.dev+" seconds.")}
+  else{R.drop=el;this.textContent="Skip to finish";$("undo").classList.add("hide");chime("down");
+    say("Cooling. Development "+Math.round(el-R.fc)+" seconds. Raise the fan gradually.")}
+  tick()};
+function spoken(s){s=Math.round(s);var m=Math.floor(s/60),r=s%60;return m+" "+(r<10?"oh "+r:r)}
+$("undo").onclick=function(){if(!R||R.fc==null||R.drop!=null)return;R.fc=null;["d30","d10","d0","d20"].forEach(function(k){delete R.fired[k]});
+  $("mark").textContent="First crack rolling";this.classList.add("hide");$("said").textContent="First crack mark removed.";tick()};
+$("voice").onclick=function(){voiceOn=!voiceOn;store.set("voice",voiceOn);this.textContent=voiceOn?"Voice on":"Voice off";
+  if(!voiceOn){try{speechSynthesis.cancel()}catch(e){}if(ctts)try{ctts.stop()}catch(e){}}};
+var endArm=0;
+$("end").onclick=function(){if(Date.now()-endArm<4000){endArm=0;this.textContent="End";if(R.drop!=null||R.fc!=null)finish();else{stop();loadProfile();renderLog();show("setup")}}
+  else{endArm=Date.now();this.textContent="Tap again to end"}};
+function stop(){clearInterval(iv);iv=null;if(lock){try{lock.release()}catch(e){}lock=null}}
+function finish(){
+  var el=now();stop();if(R.drop==null)R.drop=el;
+  var dev=R.fc!=null?Math.round(R.drop-R.fc):null,dtr=dev!=null?Math.round(dev/R.drop*1000)/10:null;
+  R.res={ts:R.t0,end:Date.now(),profile:R.p.name,lot:R.s.lot,green:R.s.green,fc:R.fc!=null?Math.round(R.fc):null,drop:Math.round(R.drop),dev:dev,dtr:dtr};
+  var rows=[["Profile",R.p.name],["Lot",R.s.lot||"not set"],["Green weight",R.s.green+" g"],["First crack",R.fc!=null?mmss(R.fc):"not marked"],["COOL pressed",mmss(R.drop)],
+    ["Development",dev!=null?dev+" s ("+dtr+"% of roast)":"n/a"],["Target loss",R.p.loss[0]+" to "+R.p.loss[1]+"%"]];
+  var t=$("sum");t.textContent="";rows.forEach(function(x){var r=t.insertRow();r.insertCell().textContent=x[0];r.insertCell().textContent=x[1]});
+  $("roasted").value="";$("notes").value="";$("loss").textContent="Enter weight";show("done");
+  chime("up");say("Cooling done. Tip out the beans and weigh them.");
+}
+$("roasted").oninput=function(){var g=R.res.green,w=+this.value;if(!(w>0&&w<g)){$("loss").textContent="Enter weight";return}
+  var l=(g-w)/g*100;$("loss").textContent=l.toFixed(1)+"%, "+band(l)};
+$("save").onclick=function(){var e=R.res,w=+$("roasted").value;if(w>0&&w<e.green){e.roasted=w;e.loss=(e.green-w)/e.green*100}e.notes=$("notes").value.trim();
+  var l=store.get("log",[]);l.push(e);store.set("log",l);R=null;loadProfile();renderLog();show("setup")};
+$("discard").onclick=function(){R=null;loadProfile();renderLog();show("setup")};
+
+loadProfile();renderLog();
+if(location.protocol==="https:"&&"serviceWorker" in navigator&&document.querySelector('link[rel="manifest"]')){navigator.serviceWorker.register("sw.js").catch(function(){})}
+})();
+</script>
+</body>
+</html>
